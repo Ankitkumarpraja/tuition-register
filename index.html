@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tuition Register</title>
+<meta name="claude:search" content="A tuition class dashboard for keeping student records. Add students with class, subjects and parent phone, mark daily attendance, track monthly fees and download a CSV backup.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700&family=Fraunces:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f4;--card:#fff;--ink:#15272e;--mute:#607279;--line:#dbe4e7;--main:#0e5e63;--on:#fff;--soft:#e3f0ef;--head:#0e4f55;--bad:#b23a30;--good:#1b7a45;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e171a;--card:#162429;--ink:#e6eff1;--mute:#93a7ad;--line:#29393f;--main:#62c6c2;--on:#052022;--soft:#1d3539;--head:#123c42;--bad:#ff8f84;--good:#74d69a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e171a;--card:#162429;--ink:#e6eff1;--mute:#93a7ad;--line:#29393f;--main:#62c6c2;--on:#052022;--soft:#1d3539;--head:#123c42;--bad:#ff8f84;--good:#74d69a;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Figtree",system-ui,sans-serif}
+header{background:var(--head);color:#fff;padding:28px 16px 64px}header div,main{max-width:900px;margin:auto}
+h1{font:600 32px/1.2 "Fraunces",Georgia,serif;margin:0}header p{margin:4px 0 0;opacity:.8}
+main{padding:0 16px 32px;margin-top:-40px}#msg:not(:empty){background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:12px}
+button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:8px 14px;min-height:40px}
+button{cursor:pointer;font-weight:500}button:hover{border-color:var(--main)}:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+.pri,[aria-pressed=true]{background:var(--main);color:var(--on);border-color:var(--main)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.grow{flex:1;min-width:160px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));background:var(--card);border-radius:16px;box-shadow:0 8px 24px #06282c1f;overflow:hidden;gap:1px}
+.stats div{padding:16px 18px;outline:1px solid var(--line)}.stats b{display:block;font:600 28px/1.2 "Fraunces",Georgia,serif}.stats span,small{color:var(--mute)}
+#tabs{background:var(--soft);padding:4px;border-radius:12px;width:fit-content;margin-top:20px}#tabs button{border-color:transparent}#tabs [aria-pressed=false]{background:transparent}
+#list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}#list>p{text-align:center;color:var(--mute);padding:28px 16px;margin:0}
+.item{border-bottom:1px solid var(--line);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}.item:last-child{border:0}
+.av{width:40px;height:40px;border-radius:50%;background:var(--soft);color:var(--main);display:grid;place-items:center;font-weight:700}
+form{background:var(--card);padding:18px;border:1px solid var(--main);border-radius:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}form .row{grid-column:1/-1;margin:0}
+label{display:grid;gap:4px;color:var(--mute);font-size:13px}label input{color:var(--ink);font-size:15px}
+.bad{color:var(--bad)}.good{color:var(--good)}span.bad,span.good{font-weight:600;background:var(--soft);border-radius:99px;padding:3px 12px}[hidden]{display:none!important}
+</style></head><body><header><div><h1>Tuition Register</h1><p id="day"></p></div></header><main>
+<div id="msg" role="status">Loading your records…</div>
+<div id="app" hidden>
+<div class="stats" id="stats"></div>
+<div class="row" id="tabs"></div>
+<div class="row"><input id="q" class="grow" placeholder="Search name, class or subject" aria-label="Search">
+<input type="date" id="date" aria-label="Attendance date"><input type="month" id="month" aria-label="Fee month">
+<button class="pri" id="add">Add student</button><button id="csv">Download backup (CSV)</button></div>
+<form id="form" hidden></form>
+<div id="list"></div>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+const F=[['name','Student name','text'],['cls','Class','text'],['subjects','Subjects','text'],['school','School','text'],['parent','Parent name','text'],['phone','Parent phone','tel'],['fee','Monthly fee (₹)','number'],['joined','Joining date','date'],['notes','Notes','text']];
+let S={},tab='Students',edit=null,col=null,dl=null,armed=false;
+const pad=n=>String(n).padStart(2,'0'),now=new Date(),today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+$('day').textContent=now.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+$('date').value=today;$('month').value=today.slice(0,7);
+const el=(t,text,cls)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const btn=(text,fn,on)=>{const b=el('button',text);b.type='button';b.onclick=fn;if(on!=null)b.setAttribute('aria-pressed',on);return b};
+const say=t=>{$('msg').textContent=t};
+const local=()=>{try{localStorage.setItem('tuition',JSON.stringify(S));return true}catch(e){return false}};
+async function save(id,rec){
+  if(rec)S[id]=rec;else delete S[id];render();
+  try{
+    if(col){const d=col.doc(id);rec?await d.set(rec):await d.delete()}
+    else if(!local())throw 0;
+  }catch(e){say('That change was not saved. Check your connection and try again.')}
+}
+const paid=(s,m)=>!!(s.paid||{})[m];
+function pct(s){const v=Object.values(s.att||{});return v.length?Math.round(v.filter(x=>x=='P').length*100/v.length)+'%':'–'}
+function render(){
+  const all=Object.entries(S),m=$('month').value,d=$('date').value,q=$('q').value.toLowerCase();
+  const sum=a=>a.reduce((t,[,s])=>t+(+s.fee||0),0);
+  $('stats').replaceChildren(...[['Students',all.length],['Present on date',all.filter(([,s])=>(s.att||{})[d]=='P').length],['Fees collected','₹'+all.reduce((t,[,s])=>t+(+(s.paid||{})[m]||0),0)],['Fees pending','₹'+sum(all.filter(([,s])=>!paid(s,m)))]].map(([k,v])=>{const e=el('div');e.append(el('b',v),el('span',k));return e}));
+  $('tabs').replaceChildren(...['Students','Attendance','Fees'].map(t=>btn(t,()=>{tab=t;render()},tab==t)));
+  $('date').hidden=tab!='Attendance';$('month').hidden=tab!='Fees';
+  const rows=all.filter(([,s])=>`${s.name} ${s.cls} ${s.subjects}`.toLowerCase().includes(q)).sort((a,b)=>a[1].name.localeCompare(b[1].name));
+  $('list').replaceChildren(...rows.map(([id,s])=>{
+    const r=el('div',null,'item'),info=el('div',null,'grow');
+    info.append(el('strong',s.name),el('br'),el('small',[s.cls&&'Class '+s.cls,s.subjects,s.phone].filter(Boolean).join(', ')));
+    r.append(el('span',s.name.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase(),'av'),info);
+    if(tab=='Students')r.append(el('small','Attendance '+pct(s)),btn('Edit',()=>open(id)));
+    if(tab=='Attendance'){const a=(s.att||{})[d];for(const [k,t] of [['P','Present'],['A','Absent']])r.append(btn(t,()=>{if(!d)return;const att={...s.att};att[d]==k?delete att[d]:att[d]=k;save(id,{...s,att})},a==k))}
+    if(tab=='Fees'){const p=paid(s,m);r.append(el('span',p?'Paid ₹'+s.paid[m]:'Due ₹'+(+s.fee||0),p?'good':'bad'),btn(p?'Undo':'Mark paid',()=>{if(!m)return;if(!p&&!(+s.fee>0)){say('Add a monthly fee for '+s.name+' first (Students, then Edit).');return}const x={...s.paid};p?delete x[m]:x[m]=+s.fee;say('');save(id,{...s,paid:x})}))}
+    return r}));
+  if(!rows.length)$('list').append(el('p',all.length?'No student matches that search.':'No students yet. Press “Add student” to start.'));
+}
+function open(id){
+  edit=id;armed=false;const s=S[id]||{},f=$('form');f.hidden=false;f.replaceChildren();
+  for(const [k,t,type] of F){const l=el('label',t),i=el('input');i.name=k;i.type=type;i.value=s[k]??(k=='joined'&&!id?today:'');if(k=='name')i.required=true;if(type=='number')i.min=0;l.append(i);f.append(l)}
+  const ok=el('button','Save student','pri'),bar=el('div',null,'row');bar.append(ok,btn('Cancel',()=>f.hidden=true));
+  if(id){const del=btn('Delete student',()=>{if(!armed){armed=true;del.textContent='Press again to delete';return}f.hidden=true;save(id,null)});del.className='bad';bar.append(del)}
+  f.append(bar);f.scrollIntoView();f.elements.namedItem('name').focus();
+}
+$('form').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.name=data.name.trim();if(!data.name)return;e.target.hidden=true;save(edit||'s'+Date.now()+Math.random().toString(36).slice(2,6),{...S[edit],...data})};
+$('add').onclick=()=>open(null);
+$('q').oninput=$('date').onchange=$('month').onchange=render;
+$('csv').onclick=async()=>{
+  const cell=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const rows=[[...F.map(x=>x[1]),'Days present','Days absent','Fees paid (month: amount)']];
+  for(const s of Object.values(S)){const a=Object.entries(s.att||{}),days=k=>a.filter(x=>x[1]==k).map(x=>x[0]).sort().join(' ');rows.push([...F.map(x=>s[x[0]]),days('P'),days('A'),Object.entries(s.paid||{}).map(x=>x.join(': ')).join('; ')])}
+  const data='\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n');
+  try{if(dl)await dl.save({filename:'tuition-backup-'+today+'.csv',data});else{const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download='tuition-backup.csv';a.click()}}catch(e){say('Backup was not downloaded.')}
+};
+function ready(t){say(t);$('app').hidden=false;render()}
+(async()=>{
+  let db=null,user=null;
+  if(window.claude&&window.claude.use){[db,user,dl]=await Promise.all(['db','user','downloads'].map(n=>window.claude.use(n)))}
+  if(db&&user){
+    try{
+      col=db.collection('data/users/'+await user.id());
+      col.onSnapshot(snap=>{S={};snap.docs.forEach(d=>S[d.id]={...d.data()});ready('')},()=>say('Could not load your records. Refresh the page to try again.'));
+    }catch(e){say('Could not load your records. Refresh the page to try again.')}
+  }else{
+    try{S=JSON.parse(localStorage.getItem('tuition'))||{}}catch(e){}
+    ready('Records are saved only in this browser. Download a backup often.');
+  }
+})();
+</script></body></html>
